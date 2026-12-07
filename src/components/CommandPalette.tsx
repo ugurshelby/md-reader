@@ -1,0 +1,204 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { FileText, Highlighter, Search, StickyNote } from "lucide-react";
+import { DocumentListItem, HighlightItem, NoteItem } from "@/lib/types";
+
+interface CommandPaletteProps {
+  documents: DocumentListItem[];
+  notes: NoteItem[];
+  highlights: HighlightItem[];
+  onSelectDocument: (id: string) => void;
+  onSelectNote: () => void;
+  onJumpToHighlight: (docId: string, hlId: string) => void;
+  onClose: () => void;
+}
+
+/**
+ * Spotlight-style instant command palette (Ctrl/Cmd + K).
+ * Zero open animation by design (Emil Kowalski standard: 100+/day keyboard actions snap instantly).
+ */
+export function CommandPalette({
+  documents,
+  notes,
+  highlights,
+  onSelectDocument,
+  onSelectNote,
+  onJumpToHighlight,
+  onClose,
+}: CommandPaletteProps) {
+  const [query, setQuery] = useState("");
+  const [selectedIdx, setSelectedIdx] = useState(0);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list: Array<{
+      kind: "doc" | "note" | "highlight";
+      id: string;
+      docId?: string;
+      title: string;
+      subtitle: string;
+    }> = [];
+
+    for (const d of documents) {
+      if (
+        !q ||
+        d.title.toLowerCase().includes(q) ||
+        d.folder.toLowerCase().includes(q) ||
+        d.filename.toLowerCase().includes(q)
+      ) {
+        list.push({
+          kind: "doc",
+          id: d.id,
+          title: d.title,
+          subtitle: `${d.folder} · ${d.fileExt.toUpperCase()} · ~${d.readingTimeMin} dk`,
+        });
+      }
+    }
+
+    for (const n of notes) {
+      if (
+        q &&
+        (n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q))
+      ) {
+        list.push({
+          kind: "note",
+          id: n.id,
+          title: n.title,
+          subtitle: `Not Defteri${n.documentTitle ? ` · ${n.documentTitle}` : ""}`,
+        });
+      }
+    }
+
+    for (const h of highlights) {
+      if (
+        q &&
+        (h.quoteText.toLowerCase().includes(q) || h.note.toLowerCase().includes(q))
+      ) {
+        list.push({
+          kind: "highlight",
+          id: h.id,
+          docId: h.documentId,
+          title: h.quoteText.slice(0, 90),
+          subtitle: `Vurgu · ${h.documentTitle || "Belge"}`,
+        });
+      }
+    }
+
+    return list.slice(0, 14);
+  }, [query, documents, notes, highlights]);
+
+  useEffect(() => {
+    setSelectedIdx(0);
+  }, [query]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSelectedIdx((i) => Math.min(results.length - 1, i + 1));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSelectedIdx((i) => Math.max(0, i - 1));
+      } else if (e.key === "Enter" && results[selectedIdx]) {
+        e.preventDefault();
+        const item = results[selectedIdx];
+        if (item.kind === "doc") onSelectDocument(item.id);
+        else if (item.kind === "note") onSelectNote();
+        else if (item.kind === "highlight" && item.docId)
+          onJumpToHighlight(item.docId, item.id);
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [results, selectedIdx, onSelectDocument, onSelectNote, onJumpToHighlight, onClose]);
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[14vh] p-4"
+      style={{ background: "rgba(0, 0, 0, 0.56)", backdropFilter: "blur(4px)" }}
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[560px] rounded-[20px] overflow-hidden glass-popover"
+      >
+        <div
+          className="flex items-center gap-3 px-4 py-3.5"
+          style={{ borderBottom: "1px solid var(--border-hairline)" }}
+        >
+          <Search className="w-4 h-4 shrink-0" style={{ color: "var(--accent)" }} />
+          <input
+            type="text"
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Rapor, not veya vurgularda hızlı ara..."
+            className="w-full bg-transparent text-[15px] outline-none"
+            style={{ color: "var(--text-primary)" }}
+          />
+          <kbd
+            className="text-[11px] px-1.5 py-0.5 rounded-md shrink-0"
+            style={{
+              background: "var(--bg-surface)",
+              color: "var(--text-tertiary)",
+              border: "1px solid var(--border-hairline)",
+            }}
+          >
+            ESC
+          </kbd>
+        </div>
+
+        <div className="max-h-[380px] overflow-y-auto p-2 space-y-0.5">
+          {results.map((item, idx) => {
+            const active = idx === selectedIdx;
+            return (
+              <button
+                key={`${item.kind}-${item.id}`}
+                type="button"
+                onMouseEnter={() => setSelectedIdx(idx)}
+                onClick={() => {
+                  if (item.kind === "doc") onSelectDocument(item.id);
+                  else if (item.kind === "note") onSelectNote();
+                  else if (item.kind === "highlight" && item.docId)
+                    onJumpToHighlight(item.docId, item.id);
+                  onClose();
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left cursor-pointer"
+                style={{
+                  background: active ? "var(--bg-active)" : "transparent",
+                }}
+              >
+                {item.kind === "doc" && (
+                  <FileText className="w-4 h-4 shrink-0" style={{ color: "var(--accent)" }} />
+                )}
+                {item.kind === "note" && (
+                  <StickyNote className="w-4 h-4 shrink-0" style={{ color: "#30D158" }} />
+                )}
+                {item.kind === "highlight" && (
+                  <Highlighter className="w-4 h-4 shrink-0" style={{ color: "#FFD60A" }} />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13.5px] font-medium truncate">{item.title}</div>
+                  <div className="text-[11.5px] truncate" style={{ color: "var(--text-tertiary)" }}>
+                    {item.subtitle}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+
+          {results.length === 0 && (
+            <div className="py-10 text-center text-[13px]" style={{ color: "var(--text-tertiary)" }}>
+              Sonuç bulunamadı.
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
